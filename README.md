@@ -54,6 +54,7 @@ informing me of such and I will happily modify the files and build the resulting
 | Lenovo Legion 5 16IRX9              |              |              | NMCN27WW         |
 | Lenovo Legion 5 17ACH6H             | R7 5800H     | RTX 3060     | GKCN65WW         |
 | Lenovo Legion 5 Pro 16ACH6H (82JQ)  | R7 5800H     | RTX 3060     | GKCN65WW         |
+| Lenovo LOQ Essential 15IRX11 (83SC) | i5-13450HX   | RTX 5050     | SECN22WW         |
 
 
 
@@ -149,3 +150,26 @@ Starting with BIOS version **N0CN32WW** (for the Legion Pro 5 16IRX9 / 83DF), Le
 SREP is a **binary patching** approach — it works by exploiting the fact that the hidden menu code is still present in the firmware. If Lenovo were to remove the hidden menu code entirely from future firmware builds (rather than just hiding it), SREP would have nothing to patch. That would require a fundamentally different approach — perhaps modifying the firmware image itself before flashing it, or finding a different DXE driver that exposes the settings through a different mechanism.
 
 For now, SREP works on BIOS versions where the byte patterns still match. This repository tracks which models and BIOS versions are confirmed working, and I will continue to update it as new information comes in from the community.
+
+### Note for SECN / Stub-Hang Platforms (e.g., 15IRX11)
+
+On certain Insyde H2O platforms (confirmed on SECN22WW for the LOQ Essential 15IRX11), the standard `Op Exec SetupUtilityApp` flow causes a **hard deadlock**. The SetupUtilityApp stub relies on Insyde vendor-specific protocols that are only initialized during the native F2 BDS (Boot Device Selection) path. When SREP or a UEFI shell launches the stub outside this context, it hangs indefinitely.
+
+**Dead ends documented:**
+- Fn+R + Fn+N + F10 backdoor: dead on SECN22WW
+- UMAF: blind — Lenovo form sets are not registered for generic HII browsers
+- `setup_var` writes: SMM-protected on this platform
+
+**Working solution:**
+1. Use a config that includes `Op LoadFromFV SetupUtilityApp` but **omits** `Op Exec`.
+2. Register the SREP loader as an early DXE driver from EDK2 shell:
+   ```
+   bcfg driver add 0 fsX:\EFI\SREP\BOOTX64.efi "SREP-Patch"
+   ```
+   This causes SREP to run before hotkey processing, so the patched session is active when the native F2 setup launches.
+3. Power on + spam F2 → native setup launches in the patched session → Advanced visible.
+
+**Requirements:** Secure Boot disabled. Memory-only per-boot patch; no SPI flash modification. Settings changed in Advanced persist in NVRAM.
+
+**Full guide, working config, IFR map, and power/thermal offsets:**
+https://github.com/Punch-Pain/loq-bios-unlock
